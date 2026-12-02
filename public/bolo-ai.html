@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1026" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Bolo AI" />
+  <title>Bolo AI</title>
+  <style>
+    :root {
+      --bg: #0B1026;
+      --sidebar: rgba(8, 12, 31, 0.92);
+      --surface: rgba(11, 16, 38, 0.78);
+      --text: #FFFFFF;
+      --muted: rgba(255, 255, 255, 0.62);
+      --placeholder: rgba(255, 255, 255, 0.45);
+      --border: rgba(255, 255, 255, 0.14);
+      --cyan: #5EDFFF;
+      --indigo: #6C63FF;
+      --purple: #8B5CF6;
+      --serif: Georgia, 'Times New Roman', serif;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; touch-action: manipulation; }
+    .app {
+      position: relative; display: flex; height: 100vh; height: 100dvh; width: 100%; overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #1A1B41 0%, #0B1026 75%, #060916 100%);
+    }
+    .stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+    .star {
+      position: absolute; background: #fff; border-radius: 50%;
+      animation: twinkle 3s infinite ease-in-out;
+    }
+    @keyframes twinkle { 0%, 100% { opacity: 0.2; transform: scale(0.8); } 50% { opacity: 0.95; transform: scale(1.2); } }
+    .backdrop {
+      display: none; position: fixed; inset: 0; z-index: 30;
+      background: rgba(0,0,0,0.55);
+    }
+    .backdrop.open { display: block; }
+    .sidebar {
+      width: 260px; flex-shrink: 0; background: var(--sidebar); backdrop-filter: blur(18px);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column;
+      transition: transform 0.25s ease; z-index: 40;
+    }
+    @media (max-width: 767px) {
+      .sidebar { position: fixed; inset: 0 auto 0 0; transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); }
+      .mobile-only { display: block !important; }
+    }
+    .sidebar-top { padding: 16px; display: flex; align-items: center; justify-content: space-between; }
+    .brand {
+      display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 18px; font-weight: 600;
+      background: linear-gradient(90deg, var(--cyan), var(--purple));
+      -webkit-background-clip: text; color: transparent;
+    }
+    .orb {
+      display: inline-block; border-radius: 50%; flex-shrink: 0;
+      background: linear-gradient(135deg, var(--cyan) 0%, var(--indigo) 55%, var(--purple) 100%);
+      box-shadow: 0 0 14px rgba(94,223,255,0.45);
+    }
+    .orb.wave { animation: orbWave 1.4s ease-in-out infinite; }
+    @keyframes orbWave {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 14px rgba(94,223,255,0.45); }
+      50% { transform: scale(1.1); box-shadow: 0 0 24px rgba(94,223,255,0.85); }
+    }
+    .nav { padding: 0 10px; display: flex; flex-direction: column; gap: 2px; }
+    .nav-btn {
+      display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
+      border-radius: 12px; font-size: 14px; font-weight: 500; text-align: left; color: rgba(255,255,255,0.9);
+      transition: background 0.2s;
+    }
+    .nav-btn:hover { background: rgba(255,255,255,0.1); }
+    .search-box { padding: 6px 10px; display: none; }
+    .search-box.open { display: block; }
+    .search-box input {
+      width: 100%; padding: 8px 11px; border-radius: 12px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.1); color: #fff; font-size: 16px; outline: none;
+    }
+    .recent-wrap { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 12px 12px; }
+    .recent-label { font-size: 12px; font-weight: 500; color: rgba(255,255,255,0.45); padding: 0 8px 6px; }
+    .recent-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 10px; border-radius: 12px; font-size: 12px; color: var(--muted);
+      cursor: pointer; transition: background 0.2s, color 0.2s;
+    }
+    .recent-item:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .recent-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .main-col { position: relative; z-index: 10; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+    .mobile-bar {
+      display: none; align-items: center; justify-content: space-between; flex-shrink: 0;
+      padding: max(10px, env(safe-area-inset-top)) 14px 10px; border-bottom: 1px solid var(--border);
+      background: rgba(11, 16, 38, 0.78); backdrop-filter: blur(12px);
+    }
+    .mobile-bar button { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 18px; }
+    @media (max-width: 767px) { .mobile-bar { display: flex; } }
+
+    /* Top-center looping animated orb logo */
+    .top-logo-wrap { display: flex; justify-content: center; padding: 10px 0 2px; flex-shrink: 0; }
+    .loop-orb-stage { position: relative; width: 108px; height: 108px; display: flex; align-items: center; justify-content: center; }
+    .loop-halo {
+      position: absolute; inset: 4px; border: 2px solid rgba(255,255,255,0.22); border-radius: 50%;
+      animation: haloSpin 10s linear infinite;
+    }
+    @keyframes haloSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .loop-orb {
+      width: 82px; height: 82px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--cyan), var(--purple));
+      box-shadow: 0 0 28px rgba(94,223,255,0.65);
+      display: flex; align-items: center; justify-content: center; gap: 11px;
+      animation: floatOrb 4s ease-in-out infinite;
+    }
+    @keyframes floatOrb {
+      0%, 100% { transform: translateY(0); box-shadow: 0 0 20px rgba(94,223,255,0.45); }
+      50% { transform: translateY(-7px); box-shadow: 0 0 40px rgba(94,223,255,0.85); }
+    }
+    .orb-eye {
+      width: 8px; height: 18px; background: #fff; border-radius: 999px;
+      animation: blinkEye 4s infinite;
+    }
+    @keyframes blinkEye {
+      0%, 45%, 55%, 100% { height: 18px; }
+      50% { height: 2px; }
+    }
+    @media (max-width: 640px) {
+      .loop-orb-stage { width: 80px; height: 80px; }
+      .loop-orb { width: 62px; height: 62px; gap: 8px; }
+      .orb-eye { width: 6px; height: 14px; }
+      @keyframes blinkEye {
+        0%, 45%, 55%, 100% { height: 14px; }
+        50% { height: 2px; }
+      }
+    }
+
+    .main-area { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; overflow: hidden; padding: 0 12px; }
+    @media (min-width: 640px) { .main-area { padding: 0 20px; } }
+    .center-wrap { width: 100%; max-width: 720px; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 8px; }
+    .hero-row { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; flex-wrap: wrap; }
+    .hero-title { font-family: var(--serif); font-size: clamp(23px, 5vw, 38px); font-weight: 500; margin: 0; line-height: 1.25; }
+    .chat-scroll { width: 100%; max-width: 720px; flex: 1; min-height: 0; overflow-y: auto; padding: 12px 0 16px; display: flex; flex-direction: column; gap: 18px; }
+    .msg-user-row { display: flex; justify-content: flex-end; }
+    .msg-user {
+      max-width: 86%; background: linear-gradient(90deg, var(--indigo), var(--purple));
+      padding: 11px 15px; border-radius: 18px 18px 4px 18px; font-size: 15px; color: #fff; word-break: break-word;
+    }
+    .msg-agent-row { display: flex; align-items: flex-start; gap: 10px; }
+    .msg-agent-text { margin: 0; font-size: 15.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; color: rgba(255,255,255,0.95); }
+    .msg-actions { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+    .action-link { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--muted); padding: 3px 0; }
+    .action-link:hover { color: var(--cyan); }
+    .save-prompt {
+      margin-left: 32px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 10px 14px; font-size: 13px;
+    }
+    @media (max-width: 640px) { .save-prompt { margin-left: 0; width: 100%; } }
+    .btn-yes { background: linear-gradient(90deg, var(--cyan), var(--indigo)); color: #fff; padding: 6px 15px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .btn-no { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.8); padding: 6px 15px; border-radius: 999px; font-size: 12px; }
+    .dock { width: 100%; max-width: 720px; padding: 6px 0 max(14px, env(safe-area-inset-bottom)); flex-shrink: 0; }
+    .input-card {
+      width: 100%; background: var(--surface); backdrop-filter: blur(18px); border: 1px solid var(--border);
+      border-radius: 24px; padding: 12px 14px;
+      box-shadow: 0 10px 36px rgba(0,0,0,0.45);
+    }
+    .input-top { display: flex; align-items: flex-start; gap: 8px; padding: 0 4px; }
+    textarea {
+      width: 100%; border: none; outline: none; resize: none; background: transparent;
+      font-family: inherit; font-size: 16px; color: #fff; line-height: 1.5; max-height: 120px;
+    }
+    textarea::placeholder { color: var(--placeholder); }
+    .bottom-row { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .row-group { display: flex; align-items: center; gap: 10px; }
+    .round-btn {
+      width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      border: 1.5px solid rgba(255,255,255,0.38); background: rgba(255,255,255,0.14); color: #ffffff; transition: all 0.2s; flex-shrink: 0;
+    }
+    .round-btn:hover:not(:disabled) { background: rgba(255,255,255,0.24); }
+    .round-btn:disabled { opacity: 0.82; color: rgba(255,255,255,0.82); cursor: not-allowed; }
+    .round-btn.pause-active { background: #182454; border: 2px solid var(--cyan); color: #fff; box-shadow: 0 0 16px rgba(94,223,255,0.45); }
+    .round-btn.send-ready { background: linear-gradient(135deg, var(--cyan), var(--indigo)); color: #fff; border: 1.5px solid rgba(255,255,255,0.5); box-shadow: 0 0 18px rgba(94,223,255,0.55); }
+    .segmented { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(255,255,255,0.1); border: 1px solid var(--border); }
+    .seg-btn { padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 500; color: rgba(255,255,255,0.7); }
+    .seg-btn.active { background: linear-gradient(90deg, var(--cyan), var(--indigo)); color: #fff; }
+    .lang-select { background: rgba(255,255,255,0.1); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #fff; outline: none; }
+    .lang-select option { background: #0B1026; color: #fff; }
+    .voice-row { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .mic-btn {
+      width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      color: #fff; border: none; flex-shrink: 0;
+      background: linear-gradient(180deg, #5EDFFF 0%, #6C63FF 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 0 #4338CA, 0 8px 20px rgba(94,223,255,0.28);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .mic-btn:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 1px 0 #4338CA; }
+    .mic-btn.listening {
+      background: linear-gradient(180deg, #FB7185 0%, #EF4444 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 0 #B91C1C, 0 8px 22px rgba(239,68,68,0.4);
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.85; } }
+    .modal-bg { display: none; position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 16px; }
+    .modal-bg.open { display: flex; }
+    .modal { width: 100%; max-width: 400px; background: #0D1430; border: 1px solid var(--border); border-radius: 24px; padding: 24px; color: #fff; }
+    .modal input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.1); color: #fff; margin-top: 6px; font-size: 16px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="stars" class="stars"></div>
+    <div id="backdrop" class="backdrop"></div>
+    <aside id="sidebar" class="sidebar" aria-label="Sidebar">
+      <div class="sidebar-top">
+        <button id="brandBtn" class="brand" title="New chat">
+          <span id="sidebarOrb" class="orb" style="width:20px;height:20px;"></span>
+          <span>Bolo AI</span>
+        </button>
+        <button id="closeDrawerBtn" class="mobile-only" aria-label="Close menu" title="Close menu" style="display:none;font-size:18px;">✕</button>
+      </div>
+      <nav class="nav">
+        <button id="newChatBtn" class="nav-btn" aria-label="New chat">New chat</button>
+        <button id="searchToggleBtn" class="nav-btn" aria-label="Search saved chats">Search</button>
+        <div id="searchBox" class="search-box">
+          <input id="searchInput" type="text" placeholder="Search saved chats..." aria-label="Search saved chats" />
+        </div>
+        <button id="savedNavBtn" class="nav-btn" aria-label="Saved chats">Saved chats</button>
+        <button id="settingsBtn" class="nav-btn" aria-label="Settings">Settings</button>
+      </nav>
+      <div class="recent-wrap">
+        <div class="recent-label">Recent</div>
+        <div id="recentList"></div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="mobile-bar">
+        <button id="openDrawerBtn" aria-label="Open menu" title="Open menu">☰</button>
+        <span class="brand" style="font-size:16px;">Bolo AI</span>
+        <button id="mobileNewBtn" aria-label="New chat" title="New chat">＋</button>
+      </header>
+
+      <div class="top-logo-wrap">
+        <div class="loop-orb-stage" aria-label="Bolo AI animated logo">
+          <div class="loop-halo"></div>
+          <div class="loop-orb">
+            <span class="orb-eye"></span>
+            <span class="orb-eye"></span>
+          </div>
+        </div>
+      </div>
+
+      <main class="main-area">
+        <div id="emptyState" class="center-wrap">
+          <div class="hero-row">
+            <span id="heroOrb" class="orb" style="width:24px;height:24px;"></span>
+            <h1 id="heroTitle" class="hero-title">Kya poochna chahengi, Sakshi?</h1>
+          </div>
+        </div>
+
+        <div id="chatScroll" class="chat-scroll hidden"></div>
+        <div id="chatDock" class="dock"></div>
+      </main>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal-bg" role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="modal">
+      <h2 style="font-family:var(--serif);margin:0 0 14px;font-size:20px;">Settings</h2>
+      <label style="font-size:12px;color:var(--muted);">Your name
+        <input id="nameInput" type="text" value="Sakshi" />
+      </label>
+      <button id="closeSettingsBtn" style="margin-top:16px;width:100%;padding:10px;border-radius:999px;background:linear-gradient(90deg,var(--cyan),var(--indigo));color:#fff;font-weight:500;">Done</button>
+    </div>
+  </div>
+
+  <script>
+    const starsEl = document.getElementById('stars');
+    for (let i = 0; i < 45; i++) {
+      const s = document.createElement('div');
+      s.className = 'star';
+      const sz = (i % 3) * 0.7 + 1;
+      s.style.cssText = `left:${(i*37+13)%100}%;top:${(i*53+7)%100}%;width:${sz}px;height:${sz}px;animation-delay:${(i%7)*0.4}s;`;
+      starsEl.appendChild(s);
+    }
+
+    const STORAGE_KEY = 'bolo_standalone_saved_chats_v1';
+    const NAME_KEY = 'bolo_standalone_user_name_v1';
+    let userName = localStorage.getItem(NAME_KEY) || 'Sakshi';
+    let savedChats = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    let messages = [];
+    let inputMode = 'voice';
+    let voiceState = 'idle';
+    let draftQuery = '';
+    let recognition = null;
+    let silenceTimer = null;
+    let savePromptState = 'hidden';
+
+    const el = (id) => document.getElementById(id);
+
+    function renderHero() {
+      el('heroTitle').textContent = `Kya poochna chahengi, ${userName}?`;
+      el('heroOrb').classList.toggle('wave', voiceState === 'listening');
+      el('sidebarOrb').classList.toggle('wave', voiceState === 'listening');
+    }
+
+    function renderRecent() {
+      const q = (el('searchInput').value || '').toLowerCase();
+      const list = savedChats.filter((c) => c.title.toLowerCase().includes(q));
+      const wrap = el('recentList');
+      if (!list.length) {
+        wrap.innerHTML = '<div style="padding:8px;font-size:12px;color:var(--muted);">No saved chats yet</div>';
+        return;
+      }
+      wrap.innerHTML = '';
+      list.forEach((chat) => {
+        const row = document.createElement('div');
+        row.className = 'recent-item';
+        const span = document.createElement('span');
+        span.className = 'recent-title';
+        span.textContent = chat.title;
+        row.appendChild(span);
+        row.onclick = () => {
+          messages = chat.messages.map((m) => ({ ...m, replayCount: 0 }));
+          savePromptState = 'saved';
+          el('sidebar').classList.remove('open');
+          el('backdrop').classList.remove('open');
+          renderAll();
+        };
+        wrap.appendChild(row);
+      });
+    }
+
+    function speakText(text) {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text.replace(/[*#`-]/g, ''));
+      utter.lang = el('langSelect')?.value || 'en-IN';
+      window.speechSynthesis.speak(utter);
+    }
+
+    let typedDraft = '';
+
+    function buildInputCard() {
+      const card = document.createElement('div');
+      card.className = 'input-card';
+
+      const top = document.createElement('div');
+      top.className = 'input-top';
+      const ta = document.createElement('textarea');
+      ta.rows = 1;
+      ta.placeholder = voiceState === 'listening' ? 'Sun rahi hoon... uper chat mein live dikh raha hai' : 'Bolo ya likho...';
+      ta.value = typedDraft;
+      ta.oninput = (e) => { typedDraft = e.target.value; updateVoiceButtons(); };
+      ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrentQuery(); } };
+      top.appendChild(ta);
+
+      if (inputMode === 'voice') {
+        const sw = document.createElement('button');
+        sw.textContent = 'Chat';
+        sw.style.cssText = 'padding:4px 10px;border-radius:999px;background:rgba(255,255,255,0.1);font-size:12px;color:rgba(255,255,255,0.75);';
+        sw.onclick = () => { pauseRec(); inputMode = 'chat'; renderAll(); };
+        top.appendChild(sw);
+      }
+      card.appendChild(top);
+
+      if (inputMode === 'chat') {
+        const row = document.createElement('div');
+        row.className = 'bottom-row';
+        const left = document.createElement('div');
+        left.className = 'row-group';
+        const plus = document.createElement('button');
+        plus.className = 'round-btn';
+        plus.style.cssText = 'width:34px;height:34px;';
+        plus.textContent = '+';
+        plus.title = 'Options';
+
+        const seg = document.createElement('div');
+        seg.className = 'segmented';
+        const bChat = document.createElement('button');
+        bChat.className = 'seg-btn active';
+        bChat.textContent = 'Chat';
+        const bVoice = document.createElement('button');
+        bVoice.className = 'seg-btn';
+        bVoice.textContent = 'Voice';
+        bVoice.onclick = () => { inputMode = 'voice'; renderAll(); };
+        seg.append(bChat, bVoice);
+        left.append(plus, seg);
+
+        const right = document.createElement('div');
+        right.className = 'row-group';
+        const sel = document.createElement('select');
+        sel.id = 'langSelect';
+        sel.className = 'lang-select';
+        [['en-IN','Hindi / English'],['hi-IN','Hindi'],['en-US','English']].forEach(([v,t]) => {
+          const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o);
+        });
+        const waveBtn = document.createElement('button');
+        waveBtn.className = 'round-btn';
+        waveBtn.style.cssText = 'width:34px;height:34px;';
+        waveBtn.textContent = '∿';
+        waveBtn.onclick = () => { inputMode = 'voice'; startRec(false); };
+        right.append(sel, waveBtn);
+
+        row.append(left, right);
+        card.appendChild(row);
+      } else {
+        const vrow = document.createElement('div');
+        vrow.className = 'voice-row';
+
+        const plusFileBtn = document.createElement('button');
+        plusFileBtn.className = 'round-btn';
+        plusFileBtn.textContent = '+';
+        plusFileBtn.title = 'Upload file';
+        plusFileBtn.setAttribute('aria-label', 'Upload file');
+        plusFileBtn.onclick = () => {
+          const fi = document.createElement('input');
+          fi.type = 'file';
+          fi.onchange = (ev) => {
+            const f = ev.target.files?.[0];
+            if (f) {
+              typedDraft = [typedDraft, `[File: ${f.name}]`].filter(Boolean).join(' ').trim();
+              const inputEl = document.querySelector('.input-card textarea');
+              if (inputEl) inputEl.value = typedDraft;
+              updateVoiceButtons();
+            }
+          };
+          fi.click();
+        };
+
+        const rightGroup = document.createElement('div');
+        rightGroup.className = 'row-group';
+
+        const speakBtn = document.createElement('button');
+        speakBtn.id = 'voiceSpeakBtn';
+        speakBtn.className = 'mic-btn' + (voiceState === 'listening' ? ' listening' : '');
+        const micLabel = voiceState === 'listening' ? 'Listening — tap to pause' : (draftQuery.trim() ? 'Aur bolo — tap mic to continue' : 'Tap mic to speak');
+        speakBtn.title = micLabel;
+        speakBtn.setAttribute('aria-label', micLabel);
+        speakBtn.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
+        speakBtn.onclick = () => {
+          if (voiceState === 'listening') pauseRec();
+          else startRec(Boolean(draftQuery.trim()));
+        };
+
+        const sendBtn = document.createElement('button');
+        sendBtn.id = 'voiceSendBtn';
+        const hasAny = Boolean(draftQuery.trim() || typedDraft.trim());
+        sendBtn.className = 'round-btn' + (hasAny ? ' send-ready' : '');
+        sendBtn.disabled = !hasAny;
+        sendBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>';
+        sendBtn.title = 'Send query';
+        sendBtn.setAttribute('aria-label', 'Send query');
+        sendBtn.onclick = sendCurrentQuery;
+
+        rightGroup.append(speakBtn, sendBtn);
+        vrow.append(plusFileBtn, rightGroup);
+        card.appendChild(vrow);
+      }
+      return card;
+    }
+
+    function updateVoiceButtons() {
+      const s = el('voiceSendBtn'), sp = el('voiceSpeakBtn');
+      const hasAny = Boolean(draftQuery.trim() || typedDraft.trim());
+      if (s) {
+        s.disabled = !hasAny;
+        s.className = 'round-btn' + (hasAny ? ' send-ready' : '');
+      }
+      if (sp) {
+        sp.className = 'mic-btn' + (voiceState === 'listening' ? ' listening' : '');
+        const micLabel = voiceState === 'listening' ? 'Listening — tap to pause' : (draftQuery.trim() ? 'Aur bolo — tap mic to continue' : 'Tap mic to speak');
+        sp.title = micLabel;
+        sp.setAttribute('aria-label', micLabel);
+      }
+    }
+
+    let baseBeforeSegment = '';
+    let latestInterim = '';
+
+    function syncLiveChatArea() {
+      const showChat = messages.length > 0 || voiceState === 'listening' || Boolean(draftQuery.trim());
+      el('emptyState').classList.toggle('hidden', showChat);
+      el('chatScroll').classList.toggle('hidden', !showChat);
+      if (showChat) renderChat();
+    }
+
+    function startRec(append) {
+      if (!append) {
+        draftQuery = '';
+        baseBeforeSegment = '';
+      } else {
+        baseBeforeSegment = draftQuery;
+      }
+      latestInterim = '';
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { alert('Speech recognition not supported here.'); return; }
+      voiceState = 'listening';
+      renderHero();
+      updateVoiceButtons();
+      syncLiveChatArea();
+      const ta = document.querySelector('.input-card textarea');
+      if (ta) ta.placeholder = 'Sun rahi hoon... uper chat mein live dikh raha hai';
+      recognition = new SR();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = el('langSelect')?.value || 'en-IN';
+      recognition.onresult = (event) => {
+        let fin = '';
+        let inter = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) fin += t + ' ';
+          else inter += t;
+        }
+        latestInterim = inter.trim();
+        draftQuery = [baseBeforeSegment, fin.trim(), latestInterim].filter(Boolean).join(' ').trim();
+        updateVoiceButtons();
+        syncLiveChatArea();
+        clearTimeout(silenceTimer);
+        if (draftQuery.trim()) {
+          silenceTimer = setTimeout(() => { if (voiceState === 'listening') pauseRec(); }, 1600);
+        }
+      };
+      recognition.onend = () => {
+        if (voiceState === 'listening') {
+          voiceState = draftQuery.trim() ? 'paused' : 'idle';
+          renderHero();
+          updateVoiceButtons();
+          syncLiveChatArea();
+        }
+      };
+      recognition.start();
+    }
+
+    function pauseRec() {
+      clearTimeout(silenceTimer);
+      if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+      if (latestInterim) {
+        draftQuery = [draftQuery].filter(Boolean).join(' ').trim();
+        latestInterim = '';
+      }
+      if (voiceState === 'listening') {
+        voiceState = draftQuery.trim() ? 'paused' : 'idle';
+        renderHero();
+        updateVoiceButtons();
+        syncLiveChatArea();
+        const ta = document.querySelector('.input-card textarea');
+        if (ta) ta.placeholder = 'Bolo ya likho...';
+      }
+    }
+
+    async function sendCurrentQuery() {
+      const text = [draftQuery.trim(), typedDraft.trim()].filter(Boolean).join(' ').trim();
+      if (!text) return;
+      pauseRec();
+      draftQuery = '';
+      typedDraft = '';
+      voiceState = 'idle';
+      messages.push({ id: Date.now() + 'u', role: 'user', text });
+      savePromptState = 'hidden';
+      renderAll();
+
+      let replyText = '';
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: messages.map((m) => ({ role: m.role, text: m.text })) }),
+        });
+        replyText = res.ok ? (await res.json()).text : `You said "${text}".`;
+      } catch {
+        replyText = `You said "${text}".`;
+      }
+
+      messages.push({ id: Date.now() + 'a', role: 'assistant', text: replyText, replayCount: 0 });
+      savePromptState = 'pending';
+      renderAll();
+      speakText(replyText);
+    }
+
+    function renderChat() {
+      const wrap = el('chatScroll');
+      wrap.innerHTML = '';
+      messages.forEach((m) => {
+        if (m.role === 'user') {
+          const row = document.createElement('div');
+          row.className = 'msg-user-row';
+          const b = document.createElement('div');
+          b.className = 'msg-user';
+          b.textContent = m.text;
+          row.appendChild(b);
+          wrap.appendChild(row);
+        } else {
+          const row = document.createElement('div');
+          row.className = 'msg-agent-row';
+          const orb = document.createElement('span');
+          orb.className = 'orb';
+          orb.style.cssText = 'width:22px;height:22px;margin-top:3px;';
+          const body = document.createElement('div');
+          const p = document.createElement('p');
+          p.className = 'msg-agent-text';
+          p.textContent = m.text;
+          body.appendChild(p);
+          const actions = document.createElement('div');
+          actions.className = 'msg-actions';
+          if ((m.replayCount || 0) < 2) {
+            const rep = document.createElement('button');
+            rep.className = 'action-link';
+            rep.textContent = `↺ Replay (${2 - (m.replayCount || 0)})`;
+            rep.onclick = () => {
+              if ((m.replayCount || 0) >= 2) return;
+              m.replayCount = (m.replayCount || 0) + 1;
+              speakText(m.text);
+              renderChat();
+            };
+            actions.appendChild(rep);
+          }
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'action-link';
+          copyBtn.textContent = 'Copy';
+          copyBtn.onclick = () => navigator.clipboard?.writeText(m.text);
+          actions.appendChild(copyBtn);
+          body.appendChild(actions);
+          row.append(orb, body);
+          wrap.appendChild(row);
+        }
+      });
+
+      if (voiceState === 'listening' || draftQuery.trim()) {
+        const row = document.createElement('div');
+        row.className = 'msg-user-row';
+        const b = document.createElement('div');
+        b.className = 'msg-user';
+        b.style.cssText = 'border:1px solid rgba(94,223,255,0.55);box-shadow:0 0 18px rgba(94,223,255,0.18);';
+        const status = document.createElement('div');
+        status.style.cssText = 'font-size:11px;color:#5EDFFF;margin-bottom:4px;font-weight:500;';
+        status.textContent = voiceState === 'listening' ? '● Listening live...' : 'Tap ↑ to send or mic to add more';
+        const txt = document.createElement('div');
+        txt.textContent = draftQuery || 'Boliye, main sun rahi hoon...';
+        b.append(status, txt);
+        row.appendChild(b);
+        wrap.appendChild(row);
+      }
+
+      if (savePromptState === 'pending' && messages.length) {
+        const box = document.createElement('div');
+        box.className = 'save-prompt';
+        box.innerHTML = '<span>Do you want to save this chat?</span>';
+        const yes = document.createElement('button');
+        yes.className = 'btn-yes';
+        yes.textContent = 'Yes';
+        yes.onclick = () => {
+          const title = (messages.find((x) => x.role === 'user')?.text || 'Voice chat').slice(0, 42);
+          savedChats.unshift({ id: Date.now() + '', title, messages: messages.map(({ id, role, text }) => ({ id, role, text })) });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(savedChats));
+          savePromptState = 'saved';
+          renderRecent();
+          renderChat();
+        };
+        const no = document.createElement('button');
+        no.className = 'btn-no';
+        no.textContent = 'No';
+        no.onclick = () => { savePromptState = 'dismissed'; renderChat(); };
+        box.append(yes, no);
+        wrap.appendChild(box);
+      }
+      wrap.scrollTop = wrap.scrollHeight;
+    }
+
+    function renderAll() {
+      const showChat = messages.length > 0 || voiceState === 'listening' || Boolean(draftQuery.trim());
+      el('emptyState').classList.toggle('hidden', showChat);
+      el('chatScroll').classList.toggle('hidden', !showChat);
+      const card = buildInputCard();
+      el('chatDock').innerHTML = '';
+      el('chatDock').appendChild(card);
+      if (showChat) renderChat();
+      renderHero();
+      renderRecent();
+    }
+
+    el('openDrawerBtn').onclick = () => { el('sidebar').classList.add('open'); el('backdrop').classList.add('open'); };
+    el('closeDrawerBtn').onclick = el('backdrop').onclick = () => { el('sidebar').classList.remove('open'); el('backdrop').classList.remove('open'); };
+    el('newChatBtn').onclick = el('mobileNewBtn').onclick = el('brandBtn').onclick = () => {
+      pauseRec(); draftQuery = ''; messages = []; savePromptState = 'hidden'; renderAll();
+    };
+    el('searchToggleBtn').onclick = () => el('searchBox').classList.toggle('open');
+    el('searchInput').oninput = renderRecent;
+    el('settingsBtn').onclick = () => { el('nameInput').value = userName; el('settingsModal').classList.add('open'); };
+    el('closeSettingsBtn').onclick = () => {
+      userName = el('nameInput').value.trim() || 'Sakshi';
+      localStorage.setItem(NAME_KEY, userName);
+      el('settingsModal').classList.remove('open');
+      renderHero();
+    };
+
+    renderAll();
+  </script>
+</body>
+</html>

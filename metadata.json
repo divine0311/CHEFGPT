@@ -1,0 +1,6 @@
+{
+  "name": "Cosmo AI",
+  "description": "A premium AI Voice Assistant featuring a modern glassmorphism interface, real-time voice chat, and intelligent problem solving.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
