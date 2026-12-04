@@ -13,9 +13,9 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
         id: '/',
-        name: 'Bolo AI',
-        short_name: 'Bolo AI',
-        description: 'Voice-based speaking agent in English, Hindi, and Hinglish.',
+        name: 'ChefGPT',
+        short_name: 'ChefGPT',
+        description: 'Professional cooking assistant for recipes, vegetables, and any food question in English, Hindi, and Hinglish.',
         theme_color: '#0B1026',
         background_color: '#0B1026',
         display: 'standalone',

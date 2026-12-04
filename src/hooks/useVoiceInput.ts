@@ -260,7 +260,7 @@ export function useVoiceInput() {
       usingFallbackRecorderRef.current = true;
       const micOk = await startFallbackRecorder();
       if (!micOk) {
-        setErrorMessage('Microphone permission is required to speak with Bolo AI.');
+        setErrorMessage('Microphone permission is required to speak with ChefGPT.');
         setSyncedVoiceState(append && committedRef.current ? 'paused' : 'idle');
       }
       return;
@@ -332,7 +332,7 @@ export function useVoiceInput() {
 
     recognition.onerror = async (event: SpeechRecognitionErrorEventLike) => {
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setErrorMessage('Please allow microphone access so Bolo AI can hear you.');
+        setErrorMessage('Please allow microphone access so ChefGPT can hear you.');
         setAudioLevel(0);
         setSyncedVoiceState(committedRef.current ? 'paused' : 'idle');
         return;

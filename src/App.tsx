@@ -13,6 +13,7 @@ import {
   Volume2,
   Copy,
   Check,
+  Download,
   Trash2,
   Image as ImageIcon,
   FileText,
@@ -23,13 +24,30 @@ import { AnimatedBoloOrb, BoloOrb } from './components/BoloLogo';
 import { PWAInstallButton, OfflineIndicator } from './components/PWAInstallButton';
 import { useVoiceInput } from './hooks/useVoiceInput';
 
+interface ChatImage {
+  base64: string;
+  mimeType: string;
+}
+
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   audioBase64?: string | null;
+  audioMimeType?: string | null;
   language?: string;
   replayCount?: number;
+  image?: ChatImage | null;
+  imagePrompt?: string | null;
+  imageError?: string | null;
+}
+
+function parseImageDataUrl(dataUrl: string): ChatImage {
+  const match = /^data:([^;,]+)(?:;[^;,]+)*;base64,([\s\S]*)$/.exec(dataUrl);
+  if (match) {
+    return { mimeType: match[1], base64: match[2] };
+  }
+  return { mimeType: 'image/jpeg', base64: dataUrl };
 }
 
 interface SavedChat {
@@ -144,7 +162,7 @@ export default function App() {
             audioRef.current = new Audio();
           }
           const audio = audioRef.current;
-          audio.src = `data:audio/wav;base64,${msg.audioBase64}`;
+          audio.src = `data:${msg.audioMimeType || 'audio/wav'};base64,${msg.audioBase64}`;
           audio.onended = finishPlayback;
           audio.onerror = () => {
             if ('speechSynthesis' in window) {
@@ -238,6 +256,7 @@ export default function App() {
       text:
         trimmed ||
         (activeFile ? `Please analyze this file: ${activeFile.name}` : 'Please describe this image.'),
+      image: imageToSend ? parseImageDataUrl(imageToSend) : null,
     };
 
     const nextHistory = [...messages, userMsg];
@@ -263,10 +282,23 @@ export default function App() {
       const assistantMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        text: data.text || "I'm sorry, I couldn't hear that clearly. Could you please try again?",
+        text:
+          data.text ||
+          data.error ||
+          "I'm sorry, I couldn't hear that clearly. Could you please try again?",
         audioBase64: data.audioBase64 ?? null,
+        audioMimeType: data.audioMimeType || 'audio/mpeg',
         language: data.language || 'en',
         replayCount: 0,
+        image:
+          data.imageBase64
+            ? {
+                base64: data.imageBase64,
+                mimeType: data.imageMimeType || 'image/png',
+              }
+            : null,
+        imagePrompt: data.imagePrompt || null,
+        imageError: data.imageError || null,
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
@@ -516,7 +548,7 @@ export default function App() {
                 : 'Sun rahi hoon... uper chat mein live dikh raha hai'
               : 'Bolo ya likho...'
           }
-          aria-label="Ask Bolo AI"
+          aria-label="Ask ChefGPT"
           className="w-full resize-none bg-transparent text-base text-white placeholder:text-white/45 outline-none leading-relaxed max-h-32 sm:max-h-36"
         />
 
@@ -737,7 +769,7 @@ export default function App() {
         aria-label="Sidebar navigation"
       >
         <div className="flex flex-col h-full overflow-hidden">
-          {/* Sidebar top: Logo "Bolo AI" with small orb icon */}
+          {/* Sidebar top: Logo "ChefGPT" with small orb icon */}
           <div className="px-4 py-4 flex items-center justify-between">
             <button
               type="button"
@@ -746,7 +778,7 @@ export default function App() {
             >
               <BoloOrb size={20} animate={isMicActive || Boolean(playingMessageId)} />
               <span className="font-serif-display text-lg font-semibold tracking-wide bg-clip-text text-transparent bg-gradient-to-r from-[#5EDFFF] to-[#8B5CF6]">
-                Bolo AI
+                ChefGPT
               </span>
             </button>
 
@@ -881,7 +913,7 @@ export default function App() {
           </button>
 
           <span className="font-serif-display text-base font-semibold bg-clip-text text-transparent bg-gradient-to-r from-[#5EDFFF] to-[#8B5CF6]">
-            Bolo AI
+            ChefGPT
           </span>
 
           <div className="flex items-center gap-1">
@@ -933,6 +965,35 @@ export default function App() {
                   Kya poochna chahengi, {userName}?
                 </h1>
               </div>
+
+              <p className="mt-3 px-4 text-center text-xs sm:text-sm text-white/55">
+                Photo bhejiye aur uske baare mein poochhiye, ya nayi image banwaiye.
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputMode('chat');
+                    setTypedInput('Ek beautiful sunset beach ki image banao');
+                  }}
+                  className="inline-flex items-center gap-2 rounded-full glass border border-white/15 px-3.5 py-2 text-xs font-medium text-white/85 hover:bg-white/15 hover:text-white transition-colors"
+                >
+                  <ImageIcon size={14} className="text-[#5EDFFF]" />
+                  <span>Image generate karo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputMode('chat');
+                    fileInputRef.current?.click();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-full glass border border-white/15 px-3.5 py-2 text-xs font-medium text-white/85 hover:bg-white/15 hover:text-white transition-colors"
+                >
+                  <Plus size={14} className="text-[#5EDFFF]" />
+                  <span>Photo bhejo aur poochho</span>
+                </button>
+              </div>
             </div>
           ) : (
             /* ACTIVE CHAT AREA */
@@ -947,8 +1008,15 @@ export default function App() {
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="flex justify-end">
-                      <div className="max-w-[86%] sm:max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[#6C63FF] to-[#8B5CF6] px-3.5 sm:px-4 py-2.5 sm:py-3 text-[15px] text-white leading-relaxed shadow-md break-words">
-                        {msg.text}
+                      <div className="max-w-[86%] sm:max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[#6C63FF] to-[#8B5CF6] px-3.5 sm:px-4 py-2.5 sm:py-3 text-[15px] text-white leading-relaxed shadow-md break-words space-y-2">
+                        {msg.image && (
+                          <img
+                            src={`data:${msg.image.mimeType};base64,${msg.image.base64}`}
+                            alt="Attached by user"
+                            className="max-h-64 w-auto max-w-full rounded-xl border border-white/25 object-contain bg-black/20"
+                          />
+                        )}
+                        <p className="whitespace-pre-wrap">{msg.text}</p>
                       </div>
                     </div>
                   );
@@ -963,6 +1031,34 @@ export default function App() {
                       <p className="text-[15px] sm:text-base text-white/95 leading-relaxed whitespace-pre-wrap break-words">
                         {msg.text}
                       </p>
+
+                      {msg.image && (
+                        <div className="mt-3">
+                          <img
+                            src={`data:${msg.image.mimeType};base64,${msg.image.base64}`}
+                            alt={msg.imagePrompt || 'Generated image'}
+                            className="max-h-[420px] w-auto max-w-full rounded-2xl border border-white/15 object-contain bg-black/20 shadow-lg"
+                          />
+                          <div className="mt-2 flex items-center gap-4">
+                            <a
+                              href={`data:${msg.image.mimeType};base64,${msg.image.base64}`}
+                              download={`bolo-ai-image-${msg.id}.${(msg.image.mimeType
+                                .split('/')[1] || 'png')
+                                .replace('svg+xml', 'svg')
+                                .replace('jpeg', 'jpg')}`}
+                              className="inline-flex items-center gap-1.5 py-1 text-xs font-medium text-[#5EDFFF] hover:underline"
+                              title="Download generated image"
+                            >
+                              <Download size={13} />
+                              <span>Download image</span>
+                            </a>
+                          </div>
+                        </div>
+                      )}
+
+                      {msg.imageError && (
+                        <p className="mt-2 text-xs text-rose-300">{msg.imageError}</p>
+                      )}
 
                       {/* Actions row under each agent reply */}
                       <div className="mt-2.5 flex items-center gap-4">
@@ -1017,7 +1113,7 @@ export default function App() {
                   <div className="pt-1">
                     <BoloOrb size={20} animate={true} />
                   </div>
-                  <div className="flex items-center gap-1.5 py-2.5" aria-label="Bolo AI is thinking">
+                  <div className="flex items-center gap-1.5 py-2.5" aria-label="ChefGPT is thinking">
                     <span className="w-2 h-2 rounded-full bg-[#5EDFFF]/75 animate-bounce [animation-delay:-0.2s]" />
                     <span className="w-2 h-2 rounded-full bg-[#5EDFFF]/75 animate-bounce [animation-delay:-0.1s]" />
                     <span className="w-2 h-2 rounded-full bg-[#5EDFFF]/75 animate-bounce" />
@@ -1172,6 +1268,9 @@ export default function App() {
                 </p>
                 <p>
                   <strong className="text-white">Replay:</strong> Every answer plays aloud automatically and can be replayed up to 2 times.
+                </p>
+                <p>
+                  <strong className="text-white">Images:</strong> Attach a photo to ask questions about it, or ask ChefGPT to create or edit an image — it appears right in the chat with a download button.
                 </p>
                 <p className="pt-1">
                   <a

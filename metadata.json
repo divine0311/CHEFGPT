@@ -1,6 +1,6 @@
 {
-  "name": "Cosmo AI",
-  "description": "A premium AI Voice Assistant featuring a modern glassmorphism interface, real-time voice chat, and intelligent problem solving.",
+  "name": "ChefGPT",
+  "description": "A professional cooking assistant for recipes, vegetables, and any food question, with voice chat and image support.",
   "requestFramePermissions": ["camera", "microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

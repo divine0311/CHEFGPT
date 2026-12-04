@@ -22,8 +22,8 @@ export const PWAInstallButton: React.FC<{ variant?: 'sidebar' | 'header' }> = ({
       <button
         onClick={install}
         className={buttonClass}
-        title="Add Bolo AI to Home Screen"
-        aria-label="Add Bolo AI to Home Screen"
+        title="Add ChefGPT to Home Screen"
+        aria-label="Add ChefGPT to Home Screen"
       >
         <Download size={15} className="text-[#5EDFFF] shrink-0" />
         <span>Add to Home</span>
@@ -36,8 +36,8 @@ export const PWAInstallButton: React.FC<{ variant?: 'sidebar' | 'header' }> = ({
       <button
         onClick={() => setShowGuide(true)}
         className={buttonClass}
-        title="Add Bolo AI to Home Screen"
-        aria-label="Add Bolo AI to Home Screen"
+        title="Add ChefGPT to Home Screen"
+        aria-label="Add ChefGPT to Home Screen"
       >
         <Smartphone size={15} className="text-[#5EDFFF] shrink-0" />
         <span>Home screen app</span>
@@ -53,10 +53,10 @@ export const PWAInstallButton: React.FC<{ variant?: 'sidebar' | 'header' }> = ({
           <div className="w-full max-w-sm rounded-3xl glass-dark border border-white/20 p-6 text-white shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-3">
-                <img src="/icon.svg" alt="Bolo AI App Icon" className="w-10 h-10 rounded-xl border border-white/20" />
+                <img src="/icon.svg" alt="ChefGPT App Icon" className="w-10 h-10 rounded-xl border border-white/20" />
                 <div>
                   <h3 id="pwa-modal-title" className="font-serif-display text-lg font-medium">
-                    Add Bolo AI to Home Screen
+                    Add ChefGPT to Home Screen
                   </h3>
                   <p className="text-xs text-white/60">Open like a native app</p>
                 </div>
@@ -75,13 +75,13 @@ export const PWAInstallButton: React.FC<{ variant?: 'sidebar' | 'header' }> = ({
               <div className="space-y-2 text-sm text-white/85 leading-relaxed">
                 <p>1. Tap the <strong>Share</strong> button in Safari.</p>
                 <p>2. Scroll down and tap <strong>Add to Home Screen</strong>.</p>
-                <p>3. Tap <strong>Add</strong> to open Bolo AI from your home screen.</p>
+                <p>3. Tap <strong>Add</strong> to open ChefGPT from your home screen.</p>
               </div>
             ) : (
               <div className="space-y-2 text-sm text-white/85 leading-relaxed">
                 <p>1. Open your browser menu (three dots in Chrome or Edge).</p>
                 <p>2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</p>
-                <p>3. Open Bolo AI directly from your device home screen.</p>
+                <p>3. Open ChefGPT directly from your device home screen.</p>
               </div>
             )}
 
