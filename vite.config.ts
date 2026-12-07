@@ -15,7 +15,7 @@ export default defineConfig({
         id: '/',
         name: 'ChefGPT',
         short_name: 'ChefGPT',
-        description: 'Professional cooking assistant for recipes, vegetables, and any food question in English, Hindi, and Hinglish.',
+        description: 'Friendly cooking expert and general AI assistant for recipes, kitchen help, and any question in English, Hindi, and Hinglish.',
         theme_color: '#0B1026',
         background_color: '#0B1026',
         display: 'standalone',

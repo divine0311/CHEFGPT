@@ -1,6 +1,6 @@
 {
   "name": "ChefGPT",
-  "description": "A professional cooking assistant for recipes, vegetables, and any food question, with voice chat and image support.",
+  "description": "A friendly cooking expert and general AI assistant for recipes, kitchen help, and any question, with voice chat and image support.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": []
 }

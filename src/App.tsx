@@ -33,6 +33,7 @@ interface Message {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  speechText?: string | null;
   audioBase64?: string | null;
   audioMimeType?: string | null;
   language?: string;
@@ -111,6 +112,7 @@ export default function App() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const thinkingRef = useRef(false);
 
   const {
     voiceState,
@@ -166,7 +168,7 @@ export default function App() {
           audio.onended = finishPlayback;
           audio.onerror = () => {
             if ('speechSynthesis' in window) {
-              const utter = new SpeechSynthesisUtterance(msg.text);
+              const utter = new SpeechSynthesisUtterance(msg.speechText || msg.text);
               utter.lang = msg.language === 'hi' ? 'hi-IN' : 'en-IN';
               utter.onend = finishPlayback;
               utter.onerror = finishPlayback;
@@ -177,7 +179,7 @@ export default function App() {
           };
           void audio.play().catch(() => {
             if ('speechSynthesis' in window) {
-              const utter = new SpeechSynthesisUtterance(msg.text);
+              const utter = new SpeechSynthesisUtterance(msg.speechText || msg.text);
               utter.lang = msg.language === 'hi' ? 'hi-IN' : 'en-IN';
               utter.onend = finishPlayback;
               utter.onerror = finishPlayback;
@@ -193,7 +195,7 @@ export default function App() {
       }
 
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        const utter = new SpeechSynthesisUtterance(msg.text);
+        const utter = new SpeechSynthesisUtterance(msg.speechText || msg.text);
         utter.lang = msg.language === 'hi' ? 'hi-IN' : 'en-IN';
         utter.onend = finishPlayback;
         utter.onerror = finishPlayback;
@@ -243,10 +245,13 @@ export default function App() {
     imageToSend?: string | null,
     fileToSend?: typeof attachedFile
   ) => {
+    if (thinkingRef.current) return;
+
     const trimmed = textToSend.trim();
     const activeFile = fileToSend ?? attachedFile;
     if (!trimmed && !imageToSend && !activeFile) return;
 
+    thinkingRef.current = true;
     unlockAudioElement();
     stopAllAudio();
 
@@ -277,15 +282,32 @@ export default function App() {
           attachedFile: activeFile || undefined,
         }),
       });
-      const data = await res.json();
+
+      const rawBody = await res.text();
+      let data: any = null;
+      try {
+        data = rawBody ? JSON.parse(rawBody) : null;
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok) {
+        throw new Error(
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : `Request failed (${res.status}). Please try again.`
+        );
+      }
+
+      if (!data || typeof data.text !== 'string' || !data.text.trim()) {
+        throw new Error('The assistant returned an empty response. Please try again.');
+      }
 
       const assistantMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        text:
-          data.text ||
-          data.error ||
-          "I'm sorry, I couldn't hear that clearly. Could you please try again?",
+        text: data.text,
+        speechText: data.speechText || data.text,
         audioBase64: data.audioBase64 ?? null,
         audioMimeType: data.audioMimeType || 'audio/mpeg',
         language: data.language || 'en',
@@ -302,21 +324,27 @@ export default function App() {
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
-      setSavePromptStatus('pending');
+      setSavePromptStatus(activeSavedChatId ? 'saved' : 'pending');
       speakMessageAudio(assistantMsg);
-    } catch {
+    } catch (error) {
+      const errorText =
+        error instanceof Error && error.message && error.message !== 'Failed to fetch'
+          ? error.message
+          : 'Connection issue. Please try asking again.';
       const errorMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        text: 'Connection issue. Please try asking again.',
+        text: errorText,
+        speechText: errorText,
         audioBase64: null,
         language: 'en',
         replayCount: 0,
       };
       setMessages((prev) => [...prev, errorMsg]);
-      setSavePromptStatus('pending');
+      setSavePromptStatus(activeSavedChatId ? 'saved' : 'pending');
       speakMessageAudio(errorMsg);
     } finally {
+      thinkingRef.current = false;
       setIsThinking(false);
     }
   };
@@ -379,6 +407,39 @@ export default function App() {
       // ignore
     }
   };
+
+  useEffect(() => {
+    if (!activeSavedChatId) return;
+
+    setSavedChats((prev) => {
+      let changed = false;
+      const updated = prev.map((chat) => {
+        if (chat.id !== activeSavedChatId) return chat;
+
+        const nextMessages = messages.map((m) => ({ id: m.id, role: m.role, text: m.text }));
+        const same =
+          chat.messages.length === nextMessages.length &&
+          chat.messages.every(
+            (m, i) =>
+              m.id === nextMessages[i].id &&
+              m.role === nextMessages[i].role &&
+              m.text === nextMessages[i].text
+          );
+        if (same) return chat;
+
+        changed = true;
+        return { ...chat, messages: nextMessages, savedAt: new Date().toISOString() };
+      });
+
+      if (!changed) return prev;
+      try {
+        localStorage.setItem(SAVED_CHATS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  }, [messages, activeSavedChatId]);
 
   const handleNewChat = () => {
     stopAllAudio();
@@ -546,7 +607,7 @@ export default function App() {
               ? isGreetingDetected
                 ? 'Namaste! Sun rahi hoon...'
                 : 'Sun rahi hoon... uper chat mein live dikh raha hai'
-              : 'Bolo ya likho...'
+              : 'Recipe, kitchen ya kuch bhi poochho...'
           }
           aria-label="Ask ChefGPT"
           className="w-full resize-none bg-transparent text-base text-white placeholder:text-white/45 outline-none leading-relaxed max-h-32 sm:max-h-36"
@@ -820,6 +881,7 @@ export default function App() {
             {showSearchBar && (
               <div className="px-2 py-1.5">
                 <input
+                  id="saved-chats-search"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -833,8 +895,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setShowSearchBar(false);
+                setShowSearchBar(true);
                 setSearchQuery('');
+                window.setTimeout(() => {
+                  document.getElementById('saved-chats-search')?.focus();
+                }, 60);
               }}
               className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium text-white/90 hover:bg-white/10 transition-colors text-left"
             >
@@ -967,7 +1032,8 @@ export default function App() {
               </div>
 
               <p className="mt-3 px-4 text-center text-xs sm:text-sm text-white/55">
-                Photo bhejiye aur uske baare mein poochhiye, ya nayi image banwaiye.
+                Recipe, kitchen tips ya koi bhi general sawaal poochhiye. Photo bhejiye ya nayi
+                image banwaiye.
               </p>
 
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -1270,7 +1336,14 @@ export default function App() {
                   <strong className="text-white">Replay:</strong> Every answer plays aloud automatically and can be replayed up to 2 times.
                 </p>
                 <p>
-                  <strong className="text-white">Images:</strong> Attach a photo to ask questions about it, or ask ChefGPT to create or edit an image — it appears right in the chat with a download button.
+                  <strong className="text-white">Any question:</strong> ChefGPT is a cooking expert,
+                  but you can ask it anything — general knowledge, studies, health, tech, travel and
+                  more.
+                </p>
+                <p>
+                  <strong className="text-white">Images & files:</strong> Attach a photo, PDF, DOCX or
+                  text file to ask about it, or ask ChefGPT to create or edit an image — it appears
+                  right in the chat with a download button.
                 </p>
                 <p className="pt-1">
                   <a

@@ -17,8 +17,10 @@
     "framer-motion": "^11.0.0",
     "groq-sdk": "^1.6.0",
     "lucide-react": "^0.344.0",
+    "mammoth": "^1.13.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "unpdf": "^2.2.3",
     "vite-plugin-pwa": "^2.0.0"
   },
   "devDependencies": {

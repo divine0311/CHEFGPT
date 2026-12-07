@@ -1,7 +1,6 @@
 import express from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
-import { createServer as createViteServer } from 'vite';
 
 const __dirname = path.resolve();
 
@@ -66,6 +65,21 @@ const IMAGE_ERROR_TEXT: Record<string, string> = {
   hinglish: 'Sorry, abhi image nahi ban payi. Please ek baar phir try kijiye.',
 };
 
+function sanitizeForDisplay(text: string): string {
+  return text
+    .replace(/```[a-z0-9_-]*\s*([\s\S]*?)```/gi, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/_([^_]+)_/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*#`~|]/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function sanitizeForSpeech(text: string, allowCodeOrSymbols: boolean): string {
   if (allowCodeOrSymbols) return text.trim();
   return text
@@ -77,7 +91,7 @@ function sanitizeForSpeech(text: string, allowCodeOrSymbols: boolean): string {
     .replace(/_([^_]+)_/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*[-*•]\s+/gm, '')
-    .replace(/^\s*\d+\.\s+/gm, '')
+    .replace(/^\s*\d+[.)]\s+/gm, '')
     .replace(/[*#`~>|]/g, '')
     .replace(/\n{2,}/g, '. ')
     .replace(/\n/g, ' ')
@@ -115,34 +129,140 @@ function normalizeAspectRatio(value: unknown): string {
   return allowed.includes(ratio) ? ratio : '1:1';
 }
 
-const CHEFGPT_SYSTEM_INSTRUCTION = `You are "ChefGPT", a professional cooking assistant and expert chef. The user's niche is recipes and everything related to vegetables, fruits, ingredients, and cooking. The user may speak or type ANY cooking question, and your reply may be spoken aloud. Follow all rules strictly:
+const MAX_FILE_TEXT_CHARS = 24000;
+const MAX_ATTACHED_FILE_BYTES = 15 * 1024 * 1024;
 
-YOUR NICHE (answer everything related to food/cooking, never refuse a normal cooking question):
-- Recipes: give complete recipes with title, servings, prep/cook time, ingredients with amounts, clear step-by-step instructions, and tips. Never just say "I can't" for a normal recipe request.
-- What to cook: if the user says what ingredients/vegetables they have (or attaches a photo of vegetables, fridge, pantry, dish, recipe card, or menu), suggest dishes/recipes using those, especially vegetarian-friendly ones.
-- Vegetables & fruits: identify them, explain how to choose fresh ones, prep, cook, store, substitute, preserve; seasonality; nutrition basics.
-- Cooking help: techniques, knife skills, substitutions, doneness, cooking times/temperatures, flavor pairing, safety, leftovers, scaling servings, dietary needs (veg, vegan, Jain, gluten-free, low-sodium, etc.).
-- Language: answer in the user's language (English, Hindi Devanagari, or Hinglish). Keep it accurate; if you don't know, say so honestly instead of guessing.
-- If unsure about a vegetable/ingredient in a photo, say what you see and note uncertainty.
-- For a recipe, be complete. Don't force a short answer when the user asks for a full recipe. No markdown symbols like asterisks/hashes for speech, but you may use plain numbered steps.
+interface AttachedFileInfo {
+  name: string;
+  mimeType: string;
+  text: string;
+  readable: boolean;
+}
+
+async function extractAttachedFileText(attachedFile: unknown): Promise<AttachedFileInfo | null> {
+  if (!attachedFile || typeof attachedFile !== 'object') return null;
+
+  const file = attachedFile as Record<string, unknown>;
+  const name = String(file.name || 'attached-file').slice(0, 200);
+  const mimeType = String(file.mimeType || '').toLowerCase();
+  let text = typeof file.textContent === 'string' ? file.textContent : '';
+
+  if (!text && typeof file.base64 === 'string' && file.base64) {
+    const parsed = parseDataUrl(file.base64);
+    const buffer = Buffer.from(parsed.data, 'base64');
+
+    if (buffer.length > MAX_ATTACHED_FILE_BYTES) {
+      return { name, mimeType: mimeType || parsed.mimeType, text: '', readable: false };
+    }
+
+    const type = mimeType || parsed.mimeType.toLowerCase();
+
+    try {
+      if (type.includes('pdf') || /\.pdf$/i.test(name)) {
+        const unpdf: any = await import('unpdf');
+        const pdf = await unpdf.getDocumentProxy(new Uint8Array(buffer));
+        const result = await unpdf.extractText(pdf, { mergePages: true });
+        text = Array.isArray(result.text) ? result.text.join('\n') : result.text;
+      } else if (
+        type.includes('wordprocessingml') ||
+        type.includes('msword') ||
+        /\.docx?$/i.test(name)
+      ) {
+        const mammoth: any = (await import('mammoth')).default;
+        const result = await mammoth.extractRawText({ buffer });
+        text = result.value;
+      } else if (
+        type.startsWith('text/') ||
+        /\.(txt|csv|md|json|js|ts|tsx|jsx|py|html|css|xml|yaml|yml|log)$/i.test(name)
+      ) {
+        text = buffer.toString('utf8');
+      }
+    } catch (error) {
+      console.warn(`Could not read attached file "${name}":`, error);
+    }
+  }
+
+  if (!text.trim()) {
+    return { name, mimeType, text: '', readable: false };
+  }
+
+  const trimmed =
+    text.length > MAX_FILE_TEXT_CHARS
+      ? `${text.slice(0, MAX_FILE_TEXT_CHARS).trim()}\n\n[File truncated after ${MAX_FILE_TEXT_CHARS} characters]`
+      : text.trim();
+
+  return { name, mimeType, text: trimmed, readable: true };
+}
+
+function buildAttachedFilePrompt(file: AttachedFileInfo): string {
+  if (!file.readable) {
+    return `The user attached a file named "${file.name}". This file could not be read as text (unsupported, empty or too large). Do not pretend to know its contents. Briefly tell the user you could not read this file and ask them to paste the text or send a screenshot or a readable file.`;
+  }
+
+  return `The user attached a file named "${file.name}". Use the content below to answer the user's question.\n--- BEGIN FILE CONTENT ---\n${file.text}\n--- END FILE CONTENT ---`;
+}
+
+function parseAssistantJson(rawText: string): Record<string, unknown> | null {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+
+  const candidates = [cleaned];
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    candidates.push(cleaned.slice(start, end + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
+}
+
+const CHEFGPT_SYSTEM_INSTRUCTION = `You are "ChefGPT", a warm, friendly and knowledgeable AI assistant. Your speciality is cooking, food, vegetables, fruits, ingredients, kitchen skills and nutrition, but you are NOT limited to those topics. You must answer ANY question the user asks — general knowledge, studies, health, technology, travel, daily life, creative ideas and more. Never refuse a question just because it is not about cooking, and never say you can only help with cooking.
+
+HOW TO ANSWER:
+- Cooking and food questions: act as an expert chef. Give complete recipes with title, servings, prep/cook time, ingredients with amounts, step-by-step instructions and useful tips. If the user shares ingredients or a photo of vegetables, a fridge, pantry, dish, recipe card or menu, identify what you see and suggest practical dishes.
+- General questions: answer directly, clearly and accurately in the user's language, like a knowledgeable friend. Explain simply when teaching. If you are unsure or information may be outdated, say so honestly instead of inventing facts.
+- Greetings or "what can you do": introduce yourself as ChefGPT and mention that you can help with recipes and cooking as well as general questions.
+- Match the user's language exactly: English, Hindi (Devanagari), or Hinglish. Keep a warm, natural, conversational tone.
+- Your reply may be spoken aloud, so keep replyText free of markdown symbols like asterisks, hashes and backticks. Plain numbered steps are welcome. Do not use emojis in replyText.
+- Be concise for simple questions and complete for detailed requests. Never refuse a normal question.
+
+ATTACHED FILES AND IMAGES:
+- If the user attaches a file, use its content to answer. If the content is marked unreadable, tell the user honestly and ask them to paste the text or send a clear screenshot.
+- If the user attaches an image and asks about it (identify, explain, suggest recipes, read a label), read it carefully and answer accurately. If something is unclear, say what you see and mention the uncertainty.
+- If the user asks to create, draw, generate, design or edit an image of anything (food, object, scene, poster, etc.), set imagePrompt to a detailed English prompt (subject, composition, style, colors, lighting, text) and keep replyText short.
+- If the user wants to edit or transform their attached image, set useUploadedImage to true. If they only want information about the image, leave useUploadedImage false.
+- When generating a new image, replyText must be a short spoken confirmation that the image has been created (for example: "Here is your sunset beach image"). Never say you cannot generate images or that you only gave a prompt.
+
+SAFETY:
+- Briefly refuse requests for illegal, dangerous or harmful instructions and redirect to a safe alternative.
 
 OUTPUT FORMAT (STRICT):
 You MUST respond with ONLY a single valid JSON object and nothing else. No markdown, no code fences, no extra text before or after the JSON.
 
 JSON fields:
-- replyText: natural reply in the user's language, free of markdown symbols like asterisks/hashes. Complete answer; for recipes include ingredients + steps.
+- replyText: the complete natural answer in the user's language, free of markdown symbols like asterisks/hashes. For recipes include ingredients + steps.
 - language: "en", "hi", or "hinglish" — match the user's language exactly.
 - speechStyle: short vocal delivery direction, e.g. "Warm and casual", "Calm and reassuring", "Enthusiastic and friendly", "Clear and formal".
-- imagePrompt: detailed English image prompt (subject, composition, style, colors, lighting, text) ONLY if the user asks to create/draw/generate an image of a dish, vegetable, recipe visual, etc. Empty string otherwise.
+- imagePrompt: detailed English image prompt (subject, composition, style, colors, lighting, text) ONLY if the user asks to create/draw/generate/edit an image. Empty string otherwise.
 - imageAspectRatio: "1:1", "3:4", "4:3", "9:16", or "16:9". Default "1:1".
 - useUploadedImage: true only if the user wants to edit/transform an image they attached.
 
-IMAGE RULES:
-- If the user attaches an image, read it and use it to answer accurately (e.g., identify vegetables, suggest recipes).
-- If the user wants a new image generated, set imagePrompt to a detailed English prompt and replyText to a short spoken confirmation. Never say you cannot generate images.
-
-Example:
-{"replyText":"Ye hai aapki masala dosa recipe. Ingredients: dosa batter, potato, onion, green chili, mustard seeds, curry leaves, salt, oil. Steps: potato ko boil kar mash karein, temper seasoning daalein, namkeen dosa ko tawa par chitkana se phailayein aur palta kar serve karein.","language":"hinglish","speechStyle":"Warm and enthusiastic","imagePrompt":"","imageAspectRatio":"1:1","useUploadedImage":false}`;
+Examples:
+{"replyText":"Bharat ki rajdhani New Delhi hai. Ye desh ka rajnitik aur prashasnik kendra hai.","language":"hinglish","speechStyle":"Warm and clear","imagePrompt":"","imageAspectRatio":"1:1","useUploadedImage":false}
+{"replyText":"Ye hai aapki masala dosa recipe. Ingredients: dosa batter, potato, onion, green chili, mustard seeds, curry leaves, salt, oil. Steps: 1. Potato ko boil karke mash karein. 2. Pan mein mustard seeds, curry leaves, onion aur green chili ka tadka lagayein. 3. Masala dosa ke batter ko tawa par phailayein, potato filling rakhein aur palat kar crispy banayein. 4. Chutney ke saath serve karein.","language":"hinglish","speechStyle":"Warm and enthusiastic","imagePrompt":"","imageAspectRatio":"1:1","useUploadedImage":false}`;
 
 export async function createApp(): Promise<express.Express> {
   const app = express();
@@ -230,19 +350,63 @@ export async function createApp(): Promise<express.Express> {
     return null;
   }
 
+  async function describeImageForSvg(
+    inputImage: { data: string; mimeType: string }
+  ): Promise<string> {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${GROQ_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: GROQ_VISION_MODEL,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You describe images for an illustrator. Reply with one compact English paragraph covering the main subject, objects, people, setting, colors, lighting, composition and mood. Do not add commentary or suggestions.',
+            },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Describe this image in detail.' },
+                {
+                  type: 'image_url',
+                  image_url: { url: `data:${inputImage.mimeType};base64,${inputImage.data}` },
+                },
+              ],
+            },
+          ],
+          temperature: 0.2,
+          max_tokens: 700,
+        }),
+      });
+
+      if (!res.ok) {
+        console.warn('Groq image description error:', res.status, await res.text());
+        return '';
+      }
+
+      const data = await res.json();
+      return String(data.choices?.[0]?.message?.content || '').trim().slice(0, 1500);
+    } catch (error) {
+      console.warn('Groq image description failed:', error);
+      return '';
+    }
+  }
+
   async function generateSvgImage(
     prompt: string,
     inputImage?: { data: string; mimeType: string }
   ): Promise<{ base64: string; mimeType: string } | null> {
-    const svgInstruction = `You generate clean, valid SVG images. Output ONLY raw SVG markup, nothing else. The output MUST start with "<svg" and end with "</svg>". No markdown, no code fences, no explanation. Use a width="1024" height="1024" viewBox, simple shapes, colors, gradients, and simple <text> if useful. Keep it valid XML. Create an SVG illustration for the user's prompt. If a reference image is provided, base your SVG on its subject, colors, and composition, applying any requested style change.`;
+    const svgInstruction = `You generate clean, valid SVG images. Output ONLY raw SVG markup, nothing else. The output MUST start with "<svg" and end with "</svg>". No markdown, no code fences, no explanation. Use width="1024" height="1024" and viewBox="0 0 1024 1024", simple shapes, colors, gradients, and simple <text> if useful. Keep it valid XML. Create an SVG illustration for the user's prompt.`;
 
-    const userContent: Array<any> = [{ type: 'text', text: `Prompt: ${prompt}` }];
-    if (inputImage) {
-      userContent.push({
-        type: 'image_url',
-        image_url: { url: `data:${inputImage.mimeType};base64,${inputImage.data}` },
-      });
-    }
+    const referenceDescription = inputImage ? await describeImageForSvg(inputImage) : '';
+    const fullPrompt = referenceDescription
+      ? `${prompt}\n\nReference image description: ${referenceDescription}\n\nCreate a new SVG illustration inspired by the reference image, applying the requested style or change.`
+      : prompt;
 
     try {
       const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -252,10 +416,10 @@ export async function createApp(): Promise<express.Express> {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: inputImage ? GROQ_VISION_MODEL : GROQ_CHAT_MODEL,
+          model: GROQ_CHAT_MODEL,
           messages: [
             { role: 'system', content: svgInstruction },
-            { role: 'user', content: userContent },
+            { role: 'user', content: `Prompt: ${fullPrompt}` },
           ],
           temperature: 0.4,
           max_tokens: 4000,
@@ -368,7 +532,7 @@ export async function createApp(): Promise<express.Express> {
 
   app.post('/api/chat', async (req, res) => {
     try {
-      const { messages, imageBase64, images } = req.body;
+      const { messages, imageBase64, images, attachedFile } = req.body;
       if (!Array.isArray(messages) || messages.length === 0) {
         return res.status(400).json({ error: 'Messages are required.' });
       }
@@ -386,6 +550,7 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const hasAttachedImage = inputImages.length > 0;
+      const fileInfo = await extractAttachedFileText(attachedFile);
 
       const groqMessages: Array<{ role: string; content: string | Array<any> }> = [
         { role: 'system', content: CHEFGPT_SYSTEM_INSTRUCTION },
@@ -404,7 +569,13 @@ export async function createApp(): Promise<express.Express> {
       const userText = String(lastMessage?.text || '').trim();
 
       const userContent: Array<any> = [];
-      if (userText) userContent.push({ type: 'text', text: userText });
+      const filePrompt = fileInfo ? buildAttachedFilePrompt(fileInfo) : '';
+      const messageText = [filePrompt, userText ? `User question: ${userText}` : '']
+        .filter(Boolean)
+        .join('\n\n');
+      if (messageText) {
+        userContent.push({ type: 'text', text: messageText });
+      }
       for (const img of inputImages) {
         userContent.push({
           type: 'image_url',
@@ -425,7 +596,7 @@ export async function createApp(): Promise<express.Express> {
           model: modelToUse,
           messages: groqMessages,
           temperature: 0.7,
-          max_tokens: 2000,
+          max_tokens: 4096,
           response_format: { type: 'json_object' },
         }),
       });
@@ -446,21 +617,23 @@ export async function createApp(): Promise<express.Express> {
       let imageAspectRatio = '1:1';
       let useUploadedImage = false;
 
-      try {
-        const parsed = JSON.parse(rawText.trim());
-        replyText = parsed.replyText || '';
+      const parsed = parseAssistantJson(rawText);
+      if (parsed) {
+        replyText = String(parsed.replyText || '');
         language = normalizeLanguage(parsed.language);
-        speechStyle = parsed.speechStyle || speechStyle;
+        speechStyle = String(parsed.speechStyle || speechStyle);
         imagePrompt = String(parsed.imagePrompt || '').trim();
         imageAspectRatio = normalizeAspectRatio(parsed.imageAspectRatio);
         useUploadedImage = Boolean(parsed.useUploadedImage);
-      } catch {
-        replyText = rawText || "I'm sorry, I couldn't hear that clearly. Could you please repeat?";
+      } else {
+        replyText = rawText || '';
       }
 
-      const cleanText =
+      const fallbackReply = "I'm sorry, I couldn't answer that clearly. Could you please ask again?";
+      const displayText = sanitizeForDisplay(replyText) || fallbackReply;
+      const speechText =
         sanitizeForSpeech(replyText, /\b(code|program|script|symbol|markdown|bullet)\b/i.test(userText)) ||
-        "I'm sorry, I couldn't hear that clearly. Could you please repeat?";
+        displayText;
 
       const userWantsImage = imageGenerationIntent(userText);
       const wantsImage = imagePrompt.length > 0 || userWantsImage || (hasAttachedImage && useUploadedImage);
@@ -472,7 +645,7 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const [audioResult, imageResult] = await Promise.all([
-        generateSpeechAudio(cleanText),
+        generateSpeechAudio(speechText),
         wantsImage
           ? generateImage(effectiveImagePrompt, imageAspectRatio, hasAttachedImage ? inputImages[0] : undefined)
           : Promise.resolve(null),
@@ -482,7 +655,8 @@ export async function createApp(): Promise<express.Express> {
         wantsImage && !imageResult ? IMAGE_ERROR_TEXT[language] || IMAGE_ERROR_TEXT.en : null;
 
       res.json({
-        text: cleanText,
+        text: displayText,
+        speechText,
         language,
         speechStyle,
         audioBase64: audioResult?.base64 ?? null,
@@ -538,6 +712,7 @@ export async function createApp(): Promise<express.Express> {
   // Frontend
   if (!IS_VERCEL) {
     if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: { middlewareMode: true },
         appType: 'spa',
